@@ -1,30 +1,87 @@
 import { useEffect, useState } from "react";
+import axios from "axios";
 import "../styles/AdminCertificates.css";
+
+const API_URL = "http://localhost:5000/api";
 
 function AdminCertificates() {
   const [certificates, setCertificates] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revokingId, setRevokingId] = useState("");
+
+  const getAuthConfig = () => ({
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem("credvaultAdminToken")}`,
+    },
+  });
+
+  const fetchCertificates = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const token = localStorage.getItem("credvaultAdminToken");
+
+      if (!token) {
+        window.location.href = "/admin/login";
+        return;
+      }
+
+      const response = await axios.get(
+        `${API_URL}/admin/certificates`,
+        getAuthConfig(),
+      );
+
+      const data = response.data.certificates || response.data;
+      setCertificates(Array.isArray(data) ? data : []);
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        localStorage.removeItem("credvaultAdminToken");
+        localStorage.removeItem("credvaultAdmin");
+        window.location.href = "/admin/login";
+        return;
+      }
+
+      setError(
+        err.response?.data?.message ||
+          "Unable to load certificates. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const savedCertificates = JSON.parse(
-      localStorage.getItem("credvaultCertificates") || "[]",
-    );
-
-    setCertificates(savedCertificates);
+    fetchCertificates();
   }, []);
 
-  const handleRevoke = (certificateId) => {
-    const updatedCertificates = certificates.map((certificate) =>
-      (certificate.certificateId || certificate.id) === certificateId
-        ? { ...certificate, status: "Revoked" }
-        : certificate,
+  const handleRevoke = async (certificateId) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to revoke certificate ${certificateId}?`,
     );
 
-    setCertificates(updatedCertificates);
+    if (!confirmed) return;
 
-    localStorage.setItem(
-      "credvaultCertificates",
-      JSON.stringify(updatedCertificates),
-    );
+    try {
+      setRevokingId(certificateId);
+      setError("");
+
+      await axios.get(
+        `${API_URL}/admin/certificates/${certificateId}/revoke`,
+        getAuthConfig(),
+      );
+
+      await fetchCertificates();
+
+      alert("Certificate revoked successfully!");
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Unable to revoke this certificate.",
+      );
+    } finally {
+      setRevokingId("");
+    }
   };
 
   return (
@@ -40,6 +97,13 @@ function AdminCertificates() {
           Total Certificates: <strong>{certificates.length}</strong>
         </div>
       </div>
+
+      {error && (
+        <div className="certificates-error">
+          {error}
+          <button onClick={fetchCertificates}>Try Again</button>
+        </div>
+      )}
 
       <div className="certificates-table-container">
         <table className="certificates-table">
@@ -57,7 +121,13 @@ function AdminCertificates() {
           </thead>
 
           <tbody>
-            {certificates.length > 0 ? (
+            {loading ? (
+              <tr>
+                <td colSpan="8" className="certificates-empty">
+                  Loading certificates...
+                </td>
+              </tr>
+            ) : certificates.length > 0 ? (
               certificates.map((certificate, index) => {
                 const certificateId =
                   certificate.certificateId ||
@@ -91,9 +161,14 @@ function AdminCertificates() {
                       <button
                         className="revoke-button"
                         onClick={() => handleRevoke(certificateId)}
-                        disabled={certificate.status === "Revoked"}
+                        disabled={
+                          certificate.status === "Revoked" ||
+                          revokingId === certificateId
+                        }
                       >
-                        Revoke
+                        {revokingId === certificateId
+                          ? "Please wait..."
+                          : "Revoke"}
                       </button>
                     </td>
                   </tr>

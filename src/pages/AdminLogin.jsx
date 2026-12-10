@@ -1,28 +1,47 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import axios from "axios";
 import "../styles/AdminLogin.css";
+
+const API_URL = "http://localhost:5000/api";
 
 function AdminLogin() {
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
 
-    // Demo credentials only
-    if (
-      email.trim().toLowerCase() === "admin@credvault.com" &&
-      password === "Admin@123"
-    ) {
-      localStorage.setItem("credvaultAdminLoggedIn", "true");
+    try {
+      setLoading(true);
       setError("");
+
+      const response = await axios.post(`${API_URL}/admin/login`, {
+        username: username.trim(),
+        password,
+      });
+
+      // Save JWT token for protected admin API requests
+      localStorage.setItem("credvaultAdminToken", response.data.token);
+
+      localStorage.setItem(
+        "credvaultAdmin",
+        JSON.stringify(response.data.admin),
+      );
+
       navigate("/admin/applications");
-    } else {
-      setError("Invalid email or password. Please try again.");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Unable to login. Please check your connection.",
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -45,17 +64,17 @@ function AdminLogin() {
 
         <form onSubmit={handleLogin}>
           <div className="admin-login-field">
-            <label htmlFor="email">Email Address</label>
+            <label htmlFor="username">Admin Username</label>
 
             <input
-              type="email"
-              id="email"
-              value={email}
+              type="text"
+              id="username"
+              value={username}
               onChange={(e) => {
-                setEmail(e.target.value);
+                setUsername(e.target.value);
                 setError("");
               }}
-              placeholder="Enter your admin email"
+              placeholder="Enter your admin username"
               required
             />
           </div>
@@ -88,16 +107,14 @@ function AdminLogin() {
 
           {error && <div className="admin-login-error">{error}</div>}
 
-          <button type="submit" className="admin-login-button">
-            Sign In to Dashboard →
+          <button
+            type="submit"
+            className="admin-login-button"
+            disabled={loading}
+          >
+            {loading ? "Signing In..." : "Sign In to Dashboard →"}
           </button>
         </form>
-
-        <div className="admin-login-demo">
-          <strong>Demo Login Credentials</strong>
-          <p>Email: admin@credvault.com</p>
-          <p>Password: Admin@123</p>
-        </div>
 
         <div className="admin-login-footer">
           Secure Admin Access · CredVault

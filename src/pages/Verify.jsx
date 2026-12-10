@@ -1,13 +1,17 @@
 import { useState } from "react";
+import axios from "axios";
 import { jsPDF } from "jspdf";
 import "../styles/Verify.css";
+
+const API_URL = "http://localhost:5000/api";
 
 function Verify() {
   const [certificateId, setCertificateId] = useState("");
   const [certificate, setCertificate] = useState(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleVerify = (e) => {
+  const handleVerify = async (e) => {
     e.preventDefault();
 
     const enteredId = certificateId.trim().toUpperCase();
@@ -18,20 +22,24 @@ function Verify() {
       return;
     }
 
-    const certificates = JSON.parse(
-      localStorage.getItem("credvaultCertificates") || "[]",
-    );
-
-    const foundCertificate = certificates.find(
-      (item) => item.certificateId?.toUpperCase() === enteredId,
-    );
-
-    if (foundCertificate) {
-      setCertificate(foundCertificate);
+    try {
+      setLoading(true);
       setError("");
-    } else {
       setCertificate(null);
-      setError("Certificate not found. Please check your Certificate ID.");
+
+      const response = await axios.get(
+        `${API_URL}/certificates/verify/${encodeURIComponent(enteredId)}`,
+      );
+
+      setCertificate(response.data.certificate || response.data);
+    } catch (err) {
+      setCertificate(null);
+      setError(
+        err.response?.data?.message ||
+          "Certificate not found. Please check your Certificate ID.",
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -60,32 +68,24 @@ function Verify() {
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
 
-    // Background
     doc.setFillColor(250, 253, 250);
     doc.rect(0, 0, pageWidth, pageHeight, "F");
 
-    // Outer border
     doc.setDrawColor(22, 163, 74);
     doc.setLineWidth(2);
     doc.rect(8, 8, pageWidth - 16, pageHeight - 16);
 
-    // Inner border
     doc.setDrawColor(190, 220, 195);
     doc.setLineWidth(0.7);
     doc.rect(13, 13, pageWidth - 26, pageHeight - 26);
 
-    // Organization
     doc.setTextColor(22, 120, 60);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(17);
-    doc.text(
-      certificate.organizationName || "CredVault Certified Organization",
-      pageWidth / 2,
-      35,
-      { align: "center" },
-    );
+    doc.text("CredVault Certified Organization", pageWidth / 2, 35, {
+      align: "center",
+    });
 
-    // Main title
     doc.setTextColor(35, 55, 40);
     doc.setFontSize(29);
     doc.text("CERTIFICATE", pageWidth / 2, 60, {
@@ -98,12 +98,10 @@ function Verify() {
       align: "center",
     });
 
-    // Divider
     doc.setDrawColor(22, 163, 74);
     doc.setLineWidth(0.8);
     doc.line(85, 78, pageWidth - 85, 78);
 
-    // Certificate message
     doc.setFont("helvetica", "normal");
     doc.setFontSize(13);
     doc.setTextColor(80, 80, 80);
@@ -111,7 +109,6 @@ function Verify() {
       align: "center",
     });
 
-    // Recipient name
     doc.setFont("helvetica", "bold");
     doc.setFontSize(25);
     doc.setTextColor(22, 120, 60);
@@ -119,37 +116,30 @@ function Verify() {
       align: "center",
     });
 
-    // Certificate description
     doc.setFont("helvetica", "normal");
     doc.setFontSize(13);
     doc.setTextColor(70, 70, 70);
     doc.text(
-      `For successfully completing ${certificate.certificateTitle || "the program"}.`,
+      "For successfully completing the certificate application process.",
       pageWidth / 2,
       122,
       { align: "center" },
     );
 
-    // Certificate details
     doc.setFontSize(11);
     doc.setTextColor(55, 65, 55);
-
     doc.text(`Certificate ID: ${certificate.certificateId}`, 35, 148);
     doc.text(`Issued On: ${formatDate(certificate.issuedOn)}`, 35, 158);
     doc.text(`Phone: ${certificate.phone || "Not available"}`, 35, 168);
 
-    // Authorized signature
     doc.setDrawColor(100, 100, 100);
     doc.line(pageWidth - 90, 157, pageWidth - 35, 157);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
-    doc.text(
-      certificate.authorizedBy || "CredVault Administrator",
-      pageWidth - 62.5,
-      164,
-      { align: "center" },
-    );
+    doc.text("CredVault Administrator", pageWidth - 62.5, 164, {
+      align: "center",
+    });
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
@@ -157,7 +147,6 @@ function Verify() {
       align: "center",
     });
 
-    // Verification footer
     doc.setFontSize(9);
     doc.setTextColor(22, 120, 60);
     doc.text(
@@ -207,11 +196,11 @@ function Verify() {
               setCertificate(null);
               setError("");
             }}
-            placeholder="Example: CERT-2026-0001"
+            placeholder="Example: CERT-XXXXXXXX-XXXXXX"
           />
 
-          <button type="submit" className="verify-button">
-            Verify Certificate →
+          <button type="submit" className="verify-button" disabled={loading}>
+            {loading ? "Verifying..." : "Verify Certificate →"}
           </button>
 
           {error && <div className="verify-error">{error}</div>}
@@ -239,23 +228,13 @@ function Verify() {
               </div>
 
               <div className="verify-detail-item">
-                <span>Certificate Title</span>
-                <strong>{certificate.certificateTitle || "Certificate"}</strong>
-              </div>
-
-              <div className="verify-detail-item">
                 <span>Recipient Name</span>
                 <strong>{certificate.name}</strong>
               </div>
 
               <div className="verify-detail-item">
                 <span>Phone Number</span>
-                <strong>{certificate.phone}</strong>
-              </div>
-
-              <div className="verify-detail-item">
-                <span>Organization</span>
-                <strong>{certificate.organizationName || "CredVault"}</strong>
+                <strong>{certificate.phone || "Not available"}</strong>
               </div>
 
               <div className="verify-detail-item">
@@ -265,12 +244,12 @@ function Verify() {
 
               <div className="verify-detail-item">
                 <span>City</span>
-                <strong>{certificate.city}</strong>
+                <strong>{certificate.city || "Not available"}</strong>
               </div>
 
               <div className="verify-detail-item">
                 <span>State</span>
-                <strong>{certificate.state}</strong>
+                <strong>{certificate.state || "Not available"}</strong>
               </div>
             </div>
 

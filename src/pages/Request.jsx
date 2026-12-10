@@ -1,5 +1,8 @@
 import { useState } from "react";
+import axios from "axios";
 import "../styles/Request.css";
+
+const API_URL = "http://localhost:5000/api";
 
 const states = [
   "Andhra Pradesh",
@@ -44,8 +47,8 @@ function Request() {
   const [form, setForm] = useState(initialForm);
   const [application, setApplication] = useState(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  // Handle form inputs
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -57,8 +60,8 @@ function Request() {
     setError("");
   };
 
-  // Submit application
-  const handleSubmit = (e) => {
+  // Submit application to backend
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!/^[6-9]\d{9}$/.test(form.phone)) {
@@ -66,33 +69,28 @@ function Request() {
       return;
     }
 
-    const existingApplications = JSON.parse(
-      localStorage.getItem("credvaultApplications") || "[]",
-    );
+    try {
+      setLoading(true);
+      setError("");
 
-    const nextNumber =
-      existingApplications.reduce((max, item) => {
-        const match = item.applicationId?.match(/^#APP-(\d+)$/);
-        return match ? Math.max(max, Number(match[1])) : max;
-      }, 0) + 1;
+      const response = await axios.post(`${API_URL}/applications`, form);
 
-    const applicationId = `#APP-${String(nextNumber).padStart(4, "0")}`;
-
-    const newApplication = {
-      ...form,
-      applicationId,
-      status: "Pending",
-      submittedAt: new Date().toISOString(),
-    };
-
-    const updatedApplications = [...existingApplications, newApplication];
-
-    localStorage.setItem(
-      "credvaultApplications",
-      JSON.stringify(updatedApplications),
-    );
-
-    setApplication(newApplication);
+      if (response.data.success) {
+        setApplication({
+          ...form,
+          applicationId: response.data.applicationId,
+          status: response.data.status,
+          submittedAt: new Date().toISOString(),
+        });
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Unable to submit application. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Success screen
@@ -148,7 +146,6 @@ function Request() {
         </div>
 
         <form className="request-form" onSubmit={handleSubmit}>
-          {/* Name */}
           <div className="request-field">
             <label htmlFor="name">
               Full Name <span>*</span>
@@ -165,7 +162,6 @@ function Request() {
             />
           </div>
 
-          {/* Phone */}
           <div className="request-field">
             <label htmlFor="phone">
               Phone Number <span>*</span>
@@ -184,7 +180,6 @@ function Request() {
             />
           </div>
 
-          {/* Gender */}
           <div className="request-field">
             <label>
               Gender <span>*</span>
@@ -208,7 +203,6 @@ function Request() {
             </div>
           </div>
 
-          {/* City */}
           <div className="request-field">
             <label htmlFor="city">
               City <span>*</span>
@@ -225,7 +219,6 @@ function Request() {
             />
           </div>
 
-          {/* State */}
           <div className="request-field">
             <label htmlFor="state">
               State <span>*</span>
@@ -248,15 +241,18 @@ function Request() {
             </select>
           </div>
 
-          {/* Error */}
           {error && <div className="request-error">{error}</div>}
 
-          {/* Submit */}
           <div className="request-submit-area">
             <p>Please ensure all information is correct before submitting.</p>
 
-            <button type="submit" className="request-primary-btn">
-              Submit Application <span>→</span>
+            <button
+              type="submit"
+              className="request-primary-btn"
+              disabled={loading}
+            >
+              {loading ? "Submitting..." : "Submit Application"}
+              {!loading && <span> →</span>}
             </button>
           </div>
         </form>

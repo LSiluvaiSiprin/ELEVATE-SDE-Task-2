@@ -1,97 +1,99 @@
-
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import axios from "axios";
 import "../styles/AdminApplications.css";
+
+const API_URL = "http://localhost:5000/api";
 
 function AdminApplications() {
   const [applications, setApplications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [updatingId, setUpdatingId] = useState("");
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const savedApplications = JSON.parse(
-      localStorage.getItem("credvaultApplications") || "[]"
-    );
+  const getAuthConfig = () => ({
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem("credvaultAdminToken")}`,
+    },
+  });
 
-    setApplications(savedApplications);
-  }, []);
+  const fetchApplications = async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-  const updateStatus = (applicationId, newStatus) => {
-    const selectedApplication = applications.find(
-      (application) => application.applicationId === applicationId
-    );
+      const token = localStorage.getItem("credvaultAdminToken");
 
-    if (!selectedApplication) return;
-
-    const existingCertificates = JSON.parse(
-      localStorage.getItem("credvaultCertificates") || "[]"
-    );
-
-    if (newStatus === "Approved") {
-      const alreadyIssued = existingCertificates.find(
-        (certificate) => certificate.applicationId === applicationId
-      );
-
-      if (alreadyIssued) {
-        alert(
-          `Certificate has already been issued!\n\nCertificate ID: ${alreadyIssued.certificateId}`
-        );
+      if (!token) {
+        navigate("/admin/login");
         return;
       }
 
-      const nextNumber =
-        existingCertificates.reduce((max, certificate) => {
-          const match = (certificate.certificateId || "").match(/(\d+)$/);
-          return Math.max(max, match ? Number(match[1]) : 0);
-        }, 0) + 1;
-
-      const certificateId = `CERT-${new Date().getFullYear()}-${String(
-        nextNumber
-      ).padStart(4, "0")}`;
-
-      const issuedDate = new Date().toISOString();
-
-      const newCertificate = {
-        certificateId,
-        applicationId: selectedApplication.applicationId,
-        certificateTitle: "Certificate of Completion",
-        name: selectedApplication.name,
-        phone: selectedApplication.phone,
-        gender: selectedApplication.gender,
-        city: selectedApplication.city,
-        state: selectedApplication.state,
-        organizationName: "CredVault Certified Organization",
-        issuedOn: issuedDate,
-        authorizedBy: "CredVault Administrator",
-        status: "Valid",
-      };
-
-      const updatedCertificates = [
-        ...existingCertificates,
-        newCertificate,
-      ];
-
-      localStorage.setItem(
-        "credvaultCertificates",
-        JSON.stringify(updatedCertificates)
+      const response = await axios.get(
+        `${API_URL}/admin/applications`,
+        getAuthConfig(),
       );
 
-      alert(
-        `Certificate Issued Successfully!\n\nCertificate ID: ${certificateId}`
+      const data = response.data.applications || response.data;
+      setApplications(Array.isArray(data) ? data : []);
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        localStorage.removeItem("credvaultAdminToken");
+        localStorage.removeItem("credvaultAdmin");
+        navigate("/admin/login");
+        return;
+      }
+
+      setError(
+        err.response?.data?.message ||
+          "Unable to load applications. Please try again.",
       );
+    } finally {
+      setLoading(false);
     }
+  };
 
-    const updatedApplications = applications.map((application) =>
-      application.applicationId === applicationId
-        ? { ...application, status: newStatus }
-        : application
-    );
+  useEffect(() => {
+    fetchApplications();
+  }, []);
 
-    setApplications(updatedApplications);
+  const updateStatus = async (applicationId, newStatus) => {
+    try {
+      setUpdatingId(applicationId);
+      setError("");
 
-    localStorage.setItem(
-      "credvaultApplications",
-      JSON.stringify(updatedApplications)
-    );
+      const endpoint = newStatus === "Approved" ? "approve" : "reject";
+
+      const response = await axios.patch(
+        `${API_URL}/admin/applications/${applicationId}/${endpoint}`,
+        {},
+        getAuthConfig(),
+      );
+
+      await fetchApplications();
+
+      if (newStatus === "Approved") {
+        const certificateId =
+          response.data.certificateId ||
+          response.data.certificate?.certificateId;
+
+        alert(
+          certificateId
+            ? `Certificate Issued Successfully!\n\nCertificate ID: ${certificateId}`
+            : "Application approved and certificate issued successfully!",
+        );
+      } else {
+        alert("Application rejected successfully.");
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          `Unable to ${newStatus.toLowerCase()} this application.`,
+      );
+    } finally {
+      setUpdatingId("");
+    }
   };
 
   return (
@@ -103,8 +105,7 @@ function AdminApplications() {
           <h1>Applications</h1>
 
           <p>
-            Review certificate applications and issue or reject
-            certificates.
+            Review certificate applications and issue or reject certificates.
           </p>
 
           <button
@@ -124,33 +125,21 @@ function AdminApplications() {
           <div className="summary-card">
             <span>Pending</span>
             <h2>
-              {
-                applications.filter(
-                  (app) => (app.status || "Pending") === "Pending"
-                ).length
-              }
+              {applications.filter((app) => app.status === "Pending").length}
             </h2>
           </div>
 
           <div className="summary-card">
             <span>Approved</span>
             <h2>
-              {
-                applications.filter(
-                  (app) => app.status === "Approved"
-                ).length
-              }
+              {applications.filter((app) => app.status === "Approved").length}
             </h2>
           </div>
 
           <div className="summary-card">
             <span>Rejected</span>
             <h2>
-              {
-                applications.filter(
-                  (app) => app.status === "Rejected"
-                ).length
-              }
+              {applications.filter((app) => app.status === "Rejected").length}
             </h2>
           </div>
         </div>
@@ -158,12 +147,21 @@ function AdminApplications() {
         <section className="applications-table-section">
           <h2>All Applications</h2>
 
-          {applications.length === 0 ? (
+          {loading ? (
+            <div className="applications-empty">
+              <h3>Loading Applications...</h3>
+            </div>
+          ) : error ? (
+            <div className="applications-empty">
+              <h3>{error}</h3>
+              <button onClick={fetchApplications}>Try Again</button>
+            </div>
+          ) : applications.length === 0 ? (
             <div className="applications-empty">
               <h3>No Applications Found</h3>
               <p>
-                Applications submitted through the Request Certificate
-                page will appear here.
+                Applications submitted through the Request Certificate page will
+                appear here.
               </p>
             </div>
           ) : (
@@ -212,15 +210,18 @@ function AdminApplications() {
                             onClick={() =>
                               updateStatus(
                                 application.applicationId,
-                                "Approved"
+                                "Approved",
                               )
                             }
                             disabled={
+                              updatingId === application.applicationId ||
                               application.status === "Approved" ||
                               application.status === "Rejected"
                             }
                           >
-                            Issue
+                            {updatingId === application.applicationId
+                              ? "Please wait..."
+                              : "Issue"}
                           </button>
 
                           <button
@@ -228,10 +229,11 @@ function AdminApplications() {
                             onClick={() =>
                               updateStatus(
                                 application.applicationId,
-                                "Rejected"
+                                "Rejected",
                               )
                             }
                             disabled={
+                              updatingId === application.applicationId ||
                               application.status === "Rejected" ||
                               application.status === "Approved"
                             }
